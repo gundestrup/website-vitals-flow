@@ -45,43 +45,51 @@ func TestProbe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Status != 200 || res.FinalURL != srv.URL {
-		t.Fatalf("status/final: %d %q", res.Status, res.FinalURL)
-	}
-	if res.Proto != "HTTP/1.1" || res.Server != "wvf-test" {
-		t.Fatalf("proto/server: %q %q", res.Proto, res.Server)
-	}
-	if res.TLSVersion != "" {
-		t.Fatalf("plain http should report no TLS, got %q", res.TLSVersion)
-	}
-	if !res.Signals["cache-control"] || !res.Signals["etag"] {
-		t.Fatalf("want cache-control+etag signals: %v", res.Signals)
-	}
-	if res.Signals["x-cache"] || res.Signals["age"] {
-		t.Fatalf("unset headers must not signal: %v", res.Signals)
-	}
-	for _, enc := range []string{"br", "zstd", "gzip"} {
-		p := res.Encodings[enc]
-		if p == nil || !p.OK || p.Returned != enc {
-			t.Fatalf("encoding %s: %+v", enc, p)
+	t.Run("document", func(t *testing.T) {
+		if res.Status != 200 || res.FinalURL != srv.URL {
+			t.Fatalf("status/final: %d %q", res.Status, res.FinalURL)
 		}
-	}
-	id := res.Encodings["identity"]
-	if id == nil || !id.OK || id.Returned != "" {
-		t.Fatalf("identity probe: %+v", id)
-	}
-	if id.Bytes != 3 {
-		t.Fatalf("identity bytes: %d, want 3", id.Bytes)
-	}
-	want := map[string]int{
-		"/robots.txt": 200, "/favicon.ico": 200,
-		"/sitemap.xml": 404, "/site.webmanifest": 404,
-	}
-	for p, st := range want {
-		if res.Basics[p] != st {
-			t.Fatalf("basics %s: %d, want %d", p, res.Basics[p], st)
+		if res.Proto != "HTTP/1.1" || res.Server != "wvf-test" {
+			t.Fatalf("proto/server: %q %q", res.Proto, res.Server)
 		}
-	}
+		if res.TLSVersion != "" {
+			t.Fatalf("plain http should report no TLS, got %q", res.TLSVersion)
+		}
+	})
+	t.Run("signals", func(t *testing.T) {
+		if !res.Signals["cache-control"] || !res.Signals["etag"] {
+			t.Fatalf("want cache-control+etag signals: %v", res.Signals)
+		}
+		if res.Signals["x-cache"] || res.Signals["age"] {
+			t.Fatalf("unset headers must not signal: %v", res.Signals)
+		}
+	})
+	t.Run("encodings", func(t *testing.T) {
+		for _, enc := range []string{"br", "zstd", "gzip"} {
+			p := res.Encodings[enc]
+			if p == nil || !p.OK || p.Returned != enc {
+				t.Fatalf("encoding %s: %+v", enc, p)
+			}
+		}
+		id := res.Encodings["identity"]
+		if id == nil || !id.OK || id.Returned != "" {
+			t.Fatalf("identity probe: %+v", id)
+		}
+		if id.Bytes != 3 {
+			t.Fatalf("identity bytes: %d, want 3", id.Bytes)
+		}
+	})
+	t.Run("basics", func(t *testing.T) {
+		want := map[string]int{
+			"/robots.txt": 200, "/favicon.ico": 200,
+			"/sitemap.xml": 404, "/site.webmanifest": 404,
+		}
+		for p, st := range want {
+			if res.Basics[p] != st {
+				t.Fatalf("basics %s: %d, want %d", p, res.Basics[p], st)
+			}
+		}
+	})
 }
 
 func TestProbeFollowsRedirects(t *testing.T) {

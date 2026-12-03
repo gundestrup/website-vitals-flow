@@ -76,6 +76,23 @@ func Open(ctx context.Context, path string) (*Store, error) {
 // Close closes the underlying connection.
 func (s *Store) Close() error { return s.db.Close() }
 
+// migrations is the ordered, additive migration chain — each entry runs
+// when the db's user_version is below the entry's version. Never edit or
+// reorder shipped entries; append the next version at the end.
+var migrations = []struct {
+	version int
+	sql     string
+	errMsg  string
+}{
+	{1, schemaV1, "schema v1"},
+	{2, `ALTER TABLE jobs ADD COLUMN run_id INTEGER`, "schema v2"},
+	{3, `ALTER TABLE jobs ADD COLUMN deep INTEGER NOT NULL DEFAULT 0`, "schema v3"},
+	{4, `ALTER TABLE sites ADD COLUMN deep INTEGER NOT NULL DEFAULT 0`, "schema v4"},
+	{5, `ALTER TABLE sites ADD COLUMN only TEXT NOT NULL DEFAULT ''`, "schema v5"},
+	{6, `ALTER TABLE jobs ADD COLUMN "only" TEXT NOT NULL DEFAULT ''`, "migrate v6 jobs.only"},
+	{7, `ALTER TABLE jobs ADD COLUMN page TEXT NOT NULL DEFAULT ''`, "schema v7"},
+}
+
 func (s *Store) migrate(ctx context.Context) error {
 	var v int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
@@ -84,45 +101,11 @@ func (s *Store) migrate(ctx context.Context) error {
 	if v > schemaVersion {
 		return fmt.Errorf("state db schema v%d newer than binary supports (v%d) — upgrade wvf", v, schemaVersion)
 	}
-	if v < 1 {
-		if _, err := s.db.ExecContext(ctx, schemaV1); err != nil {
-			return fmt.Errorf("schema v1: %w", err)
-		}
-	}
-	if v < 2 {
-		if _, err := s.db.ExecContext(ctx,
-			`ALTER TABLE jobs ADD COLUMN run_id INTEGER`); err != nil {
-			return fmt.Errorf("schema v2: %w", err)
-		}
-	}
-	if v < 3 {
-		if _, err := s.db.ExecContext(ctx,
-			`ALTER TABLE jobs ADD COLUMN deep INTEGER NOT NULL DEFAULT 0`); err != nil {
-			return fmt.Errorf("schema v3: %w", err)
-		}
-	}
-	if v < 4 {
-		if _, err := s.db.ExecContext(ctx,
-			`ALTER TABLE sites ADD COLUMN deep INTEGER NOT NULL DEFAULT 0`); err != nil {
-			return fmt.Errorf("schema v4: %w", err)
-		}
-	}
-	if v < 5 {
-		if _, err := s.db.ExecContext(ctx,
-			`ALTER TABLE sites ADD COLUMN only TEXT NOT NULL DEFAULT ''`); err != nil {
-			return fmt.Errorf("schema v5: %w", err)
-		}
-	}
-	if v < 6 {
-		if _, err := s.db.ExecContext(ctx,
-			`ALTER TABLE jobs ADD COLUMN "only" TEXT NOT NULL DEFAULT ''`); err != nil {
-			return fmt.Errorf("migrate v6 jobs.only: %w", err)
-		}
-	}
-	if v < 7 {
-		if _, err := s.db.ExecContext(ctx,
-			`ALTER TABLE jobs ADD COLUMN page TEXT NOT NULL DEFAULT ''`); err != nil {
-			return err
+	for _, m := range migrations {
+		if v < m.version {
+			if _, err := s.db.ExecContext(ctx, m.sql); err != nil {
+				return fmt.Errorf("%s: %w", m.errMsg, err)
+			}
 		}
 	}
 	// #nosec G201 -- schemaVersion is a compile-time const; PRAGMA can't bind.

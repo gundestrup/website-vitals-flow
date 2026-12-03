@@ -144,7 +144,21 @@ func mcpText(t *testing.T, obj map[string]any) string {
 func TestMCPOverHTTP(t *testing.T) {
 	s, st := seed(t)
 
-	// initialize handshake
+	mcpInitialize(t, s)
+	mcpToolCatalog(t, s)
+	mcpSitesCall(t, s)
+	mcpNotification(t, s)
+	mcpScanEnqueuesJob(t, s, st)
+
+	// the enqueued job is visible to the dashboard REST API too
+	code, _, arr := do(t, s, "GET", "/api/jobs", "")
+	if code != 200 || len(arr) != 1 || arr[0]["kind"] != "scan" {
+		t.Fatalf("jobs api: %d %v", code, arr)
+	}
+}
+
+func mcpInitialize(t *testing.T, s http.Handler) {
+	t.Helper()
 	code, obj, _ := do(t, s, "POST", "/mcp",
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	if code != 200 {
@@ -155,9 +169,12 @@ func TestMCPOverHTTP(t *testing.T) {
 		init["serverInfo"].(map[string]any)["name"] != "wvf" {
 		t.Fatalf("initialize result: %v", init)
 	}
+}
 
-	// tools/list — same catalog as stdio
-	code, obj, _ = do(t, s, "POST", "/mcp",
+// mcpToolCatalog checks tools/list returns the same catalog as stdio.
+func mcpToolCatalog(t *testing.T, s http.Handler) {
+	t.Helper()
+	code, obj, _ := do(t, s, "POST", "/mcp",
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
 	if code != 200 {
 		t.Fatalf("tools/list: %d %v", code, obj)
@@ -172,9 +189,13 @@ func TestMCPOverHTTP(t *testing.T) {
 			t.Fatalf("missing tool %s", want)
 		}
 	}
+}
 
-	// tools/call sites — read path through the shared dispatch
-	code, obj, _ = do(t, s, "POST", "/mcp",
+// mcpSitesCall exercises tools/call sites — the read path through the
+// shared dispatch.
+func mcpSitesCall(t *testing.T, s http.Handler) {
+	t.Helper()
+	code, obj, _ := do(t, s, "POST", "/mcp",
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"sites","arguments":{}}}`)
 	var sites []map[string]any
 	if err := json.Unmarshal([]byte(mcpText(t, obj)), &sites); err != nil {
@@ -183,17 +204,24 @@ func TestMCPOverHTTP(t *testing.T) {
 	if code != 200 || len(sites) != 1 || sites[0]["key"] != "a.test" {
 		t.Fatalf("sites tool: %d %v", code, sites)
 	}
+}
 
-	// notifications get 202 and no body
-	code, _, _ = do(t, s, "POST", "/mcp",
+// mcpNotification expects notifications to get 202 and no body.
+func mcpNotification(t *testing.T, s http.Handler) {
+	t.Helper()
+	code, _, _ := do(t, s, "POST", "/mcp",
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
 	if code != http.StatusAccepted {
 		t.Fatalf("notification: want 202, got %d", code)
 	}
+}
 
-	// scan tool → enqueues on the serve runner (no worker in test, so
-	// the job stays queued; cancel the request ctx once it lands to
-	// end the 300s wait) then reports the job for polling.
+// mcpScanEnqueuesJob calls the scan tool — it enqueues on the serve
+// runner (no worker in test, so the job stays queued; cancel the
+// request ctx once it lands to end the 300s wait) then reports the job
+// for polling.
+func mcpScanEnqueuesJob(t *testing.T, s http.Handler, st *store.Store) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	req := httptest.NewRequest("POST", "/mcp", strings.NewReader(
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"scan","arguments":{"url":"http://scan.test:9","only":"http"}}}`))
@@ -229,12 +257,6 @@ func TestMCPOverHTTP(t *testing.T) {
 	if payload["site"] != "scan.test:9" || payload["job"] == nil ||
 		payload["state"] != "queued" {
 		t.Fatalf("scan payload: %v", payload)
-	}
-
-	// the enqueued job is visible to the dashboard REST API too
-	code, _, arr := do(t, s, "GET", "/api/jobs", "")
-	if code != 200 || len(arr) != 1 || arr[0]["kind"] != "scan" {
-		t.Fatalf("jobs api: %d %v", code, arr)
 	}
 }
 
@@ -590,53 +612,65 @@ func TestIndexAndSitePages(t *testing.T) {
 }
 
 func TestPageHelpers(t *testing.T) {
-	if truncate("héllo wörld", 3) != "hél" {
-		t.Error("truncate must be rune-safe")
-	}
-	if truncate("abc", 9) != "abc" {
-		t.Error("truncate short")
-	}
-	if got := ago(time.Now().Add(-30 * time.Minute)); got != "30m ago" {
-		t.Errorf("ago: %s", got)
-	}
-	if got := ago(time.Now().Add(-5 * time.Hour)); got != "5h ago" {
-		t.Errorf("ago h: %s", got)
-	}
-	if got := ago(time.Now().Add(-72 * time.Hour)); got != "3d ago" {
-		t.Errorf("ago d: %s", got)
-	}
-	if got := ageShort(time.Now().Add(-30 * time.Minute)); got != "30m" {
-		t.Errorf("ageShort m: %s", got)
-	}
-	if got := ageShort(time.Now().Add(-5 * time.Hour)); got != "5h" {
-		t.Errorf("ageShort h: %s", got)
-	}
-	if got := ageShort(time.Now().Add(-72 * time.Hour)); got != "3d" {
-		t.Errorf("ageShort d: %s", got)
-	}
-	if got := ageShort(time.Now().Add(-800 * 24 * time.Hour)); got != "2y" {
-		t.Errorf("ageShort y: %s", got)
-	}
-	if iconFor(true) == iconFor(false) {
-		t.Error("iconFor should differ")
-	}
-	var nilf *float64
-	if fmtOpt(nilf) != "-" {
-		t.Error("fmtOpt nil")
-	}
-	v := 42.4
-	if fmtOpt(&v) != "42" {
-		t.Error("fmtOpt")
-	}
-	if lastSample(&measure.Result{}) != nil || lastSample(nil) != nil {
-		t.Error("lastSample empty")
-	}
-	if parseDetail(`{bad`) != nil {
-		t.Error("parseDetail bad json")
-	}
-	if !strings.Contains(prettyJSON(`{"a":1}`), "\n") {
-		t.Error("prettyJSON should indent")
-	}
+	t.Run("truncate", func(t *testing.T) {
+		if truncate("héllo wörld", 3) != "hél" {
+			t.Error("truncate must be rune-safe")
+		}
+		if truncate("abc", 9) != "abc" {
+			t.Error("truncate short")
+		}
+	})
+	t.Run("ago", func(t *testing.T) {
+		for _, c := range []struct {
+			d    time.Duration
+			want string
+		}{
+			{30 * time.Minute, "30m ago"},
+			{5 * time.Hour, "5h ago"},
+			{72 * time.Hour, "3d ago"},
+		} {
+			if got := ago(time.Now().Add(-c.d)); got != c.want {
+				t.Errorf("ago(%v): %s, want %s", c.d, got, c.want)
+			}
+		}
+	})
+	t.Run("ageShort", func(t *testing.T) {
+		for _, c := range []struct {
+			d    time.Duration
+			want string
+		}{
+			{30 * time.Minute, "30m"},
+			{5 * time.Hour, "5h"},
+			{72 * time.Hour, "3d"},
+			{800 * 24 * time.Hour, "2y"},
+		} {
+			if got := ageShort(time.Now().Add(-c.d)); got != c.want {
+				t.Errorf("ageShort(%v): %s, want %s", c.d, got, c.want)
+			}
+		}
+	})
+	t.Run("misc", func(t *testing.T) {
+		if iconFor(true) == iconFor(false) {
+			t.Error("iconFor should differ")
+		}
+		var nilf *float64
+		if fmtOpt(nilf) != "-" {
+			t.Error("fmtOpt nil")
+		}
+		v := 42.4
+		if fmtOpt(&v) != "42" {
+			t.Error("fmtOpt")
+		}
+		if lastSample(&measure.Result{}) != nil || lastSample(nil) != nil {
+			t.Error("lastSample empty")
+		}
+		if parseDetail(`{bad`) != nil {
+			t.Error("parseDetail bad json")
+		}
+		if !strings.Contains(prettyJSON(`{"a":1}`), "\n") {
+			t.Error("prettyJSON should indent")
+		}
+	})
 }
 
 func TestViewModelHelpers(t *testing.T) {

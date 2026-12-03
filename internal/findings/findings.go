@@ -49,7 +49,8 @@ var links = map[string]string{
 }
 
 // Analyze evaluates a completed measurement and returns findings,
-// worst-severity first.
+// worst-severity first (within the threshold-check group; budget and
+// basics findings carry explicit links and append after the sort).
 func Analyze(res *measure.Result) []Finding {
 	var out []Finding
 	if len(res.Samples) == 0 {
@@ -57,6 +58,24 @@ func Analyze(res *measure.Result) []Finding {
 	}
 	s := res.Samples[len(res.Samples)-1]
 
+	out = vitalFindings(res, s, out)
+	out = compressionFindings(res, s, out)
+	out = cacheFindings(res, out)
+	out = protocolFindings(res, s, out)
+	out = imageFindings(s, out)
+	out = domFindings(s, out)
+
+	for i := range out {
+		out[i].Link = links[out[i].ID]
+	}
+	sortBySeverity(out)
+
+	out = budgetFindings(s, out)
+	out = basicsFindings(res, out)
+	return out
+}
+
+func vitalFindings(res *measure.Result, s measure.Sample, out []Finding) []Finding {
 	vital := func(id string, v float64, goodAt, poorAt float64, unit, name string) {
 		sev, ok := Severity(""), true
 		switch {
@@ -91,8 +110,11 @@ func Analyze(res *measure.Result) []Finding {
 			Title:  fmt.Sprintf("layout shift %.3f", s.CLS),
 			Detail: d})
 	}
+	return out
+}
 
-	// --- compression: text assets arriving uncompressed ---
+// compression: text assets arriving uncompressed.
+func compressionFindings(res *measure.Result, s measure.Sample, out []Finding) []Finding {
 	var unenc []string
 	for _, r := range s.Responses {
 		if isText(r.MimeType) && r.ContentEncoding == "" && r.EncodedBytes > 1024 {
@@ -112,8 +134,11 @@ func Analyze(res *measure.Result) []Finding {
 				Detail: "server responds to br offer without content-encoding — br saves ~15-20% over gzip on text"})
 		}
 	}
+	return out
+}
 
-	// --- caching: static assets without cacheability ---
+// caching: static assets without cacheability.
+func cacheFindings(res *measure.Result, out []Finding) []Finding {
 	var nocache []string
 	if res.HTTP != nil {
 		for _, c := range res.HTTP.Cache {
@@ -127,8 +152,10 @@ func Analyze(res *measure.Result) []Finding {
 			Title:  fmt.Sprintf("%d static assets not cacheable", len(nocache)),
 			Detail: strings.Join(nocache[:minI(3, len(nocache))], " · ")})
 	}
+	return out
+}
 
-	// --- protocol ---
+func protocolFindings(res *measure.Result, s measure.Sample, out []Finding) []Finding {
 	if len(s.Responses) > 0 {
 		doc := s.Responses[0]
 		if doc.Protocol == "http/1.0" || doc.Protocol == "http/1.1" {
@@ -147,8 +174,11 @@ func Analyze(res *measure.Result) []Finding {
 			Title:  "served without TLS",
 			Detail: "https required for h2/h3, brotli, and modern browser features"})
 	}
+	return out
+}
 
-	// --- images: oversized serving + legacy formats ---
+// images: oversized serving + legacy formats.
+func imageFindings(s measure.Sample, out []Finding) []Finding {
 	var oversized, legacy []string
 	for _, im := range s.Images {
 		if im.NatW > 0 && im.DispW > 0 && im.NatW > 2*im.DispW && im.Bytes > 40<<10 {
@@ -176,8 +206,11 @@ func Analyze(res *measure.Result) []Finding {
 			Detail: strings.Join(legacy[:minI(3, len(legacy))], " · ") +
 				" — serve via <picture> with format fallback"})
 	}
+	return out
+}
 
-	// --- page weight / DOM / JS ---
+// page weight / DOM / JS.
+func domFindings(s measure.Sample, out []Finding) []Finding {
 	if len(s.Responses) > 75 {
 		out = append(out, Finding{ID: "requests", Severity: Warn, Category: "dom",
 			Title:  fmt.Sprintf("%d requests", len(s.Responses)),
@@ -202,11 +235,12 @@ func Analyze(res *measure.Result) []Finding {
 			Title:  fmt.Sprintf("JS heap %.0f MB", float64(s.JSHeap)/(1<<20)),
 			Detail: "heavy JS memory usage correlates with long tasks"})
 	}
+	return out
+}
 
-	for i := range out {
-		out[i].Link = links[out[i].ID]
-	}
-	// severity sort: poor > warn > info
+// sortBySeverity orders poor > warn > info (same selection sort as
+// before — small n, no allocation).
+func sortBySeverity(out []Finding) {
 	order := map[Severity]int{Poor: 0, Warn: 1, Info: 2}
 	for i := 0; i < len(out); i++ {
 		for j := i + 1; j < len(out); j++ {
@@ -215,7 +249,10 @@ func Analyze(res *measure.Result) []Finding {
 			}
 		}
 	}
-	// --- JS/CSS delivery budgets (best practice) ---
+}
+
+// JS/CSS delivery budgets (best practice).
+func budgetFindings(s measure.Sample, out []Finding) []Finding {
 	var jsB, cssB int64
 	var jsN, cssN int
 	var bigJS, bigCSS []string
@@ -264,8 +301,11 @@ func Analyze(res *measure.Result) []Finding {
 			Title: fmt.Sprintf("%d JS files — many bundles", jsN),
 			Link:  "https://web.dev/articles/reduce-javascript-payloads-with-code-splitting"})
 	}
+	return out
+}
 
-	// --- site basics: conventional files (webserver-level best practice)
+// site basics: conventional files (webserver-level best practice).
+func basicsFindings(res *measure.Result, out []Finding) []Finding {
 	if res.HTTP != nil {
 		for path, st := range res.HTTP.Basics {
 			if st == 0 || st >= 400 {
@@ -277,7 +317,6 @@ func Analyze(res *measure.Result) []Finding {
 			}
 		}
 	}
-
 	return out
 }
 

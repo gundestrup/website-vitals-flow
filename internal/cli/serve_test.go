@@ -191,63 +191,18 @@ func TestServeBindError(t *testing.T) {
 // notice), the server binds and serves, SIGINT shuts it down cleanly.
 func TestServeLifecycle(t *testing.T) {
 	dir := chdirTemp(t)
-	ctx := context.Background()
-
-	st, err := store.Open(ctx, dir+"/state.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	site, err := st.GetOrCreateSite(ctx, "flow.test", "http://flow.test", 10, 7)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id, err := st.InsertJob(ctx, "scan", site.ID, false, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.JobState(ctx, id, "running", ""); err != nil {
-		t.Fatal(err)
-	}
-	_ = st.Close()
+	seedStaleRunningJob(t, dir)
 
 	addr := freeAddr(t)
-	yml := dir + "/wvf.yml"
-	content := fmt.Sprintf("listen: %q\nstate_db: %q\n", addr, dir+"/state.db")
-	if err := os.WriteFile(yml, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	outR, outW, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldOut := os.Stdout
-	os.Stdout = outW
-	defer func() { os.Stdout = oldOut }()
+	yml := writeServeConfig(t, dir, addr)
+	outR, outW := captureStdout(t)
 
 	cmd := serveCmd()
 	cmd.SetArgs([]string{"--config", yml})
 	done := make(chan error, 1)
 	go func() { done <- cmd.Execute() }()
 
-	// wait for the listener
-	deadline := time.Now().Add(8 * time.Second)
-	for {
-		conn, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
-		if err == nil {
-			_ = conn.Close()
-			break
-		}
-		select {
-		case err := <-done:
-			t.Fatalf("serve exited early: %v", err)
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("serve did not start listening")
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	waitForListener(t, addr, done)
 
 	// NotifyContext intercepts SIGINT — serve should return nil.
 	if err := syscall.Kill(syscall.Getpid(), syscall.SIGINT); err != nil {
@@ -272,5 +227,75 @@ func TestServeLifecycle(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "wvf listening") {
 		t.Fatalf("missing listen banner in output: %q", out)
+	}
+}
+
+// seedStaleRunningJob writes a state.db with one job left in "running"
+// so serve's boot path has to mark it stale.
+func seedStaleRunningJob(t *testing.T, dir string) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(ctx, dir+"/state.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := st.GetOrCreateSite(ctx, "flow.test", "http://flow.test", 10, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := st.InsertJob(ctx, "scan", site.ID, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.JobState(ctx, id, "running", ""); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+}
+
+func writeServeConfig(t *testing.T, dir, addr string) string {
+	t.Helper()
+	yml := dir + "/wvf.yml"
+	content := fmt.Sprintf("listen: %q\nstate_db: %q\n", addr, dir+"/state.db")
+	if err := os.WriteFile(yml, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return yml
+}
+
+// captureStdout redirects os.Stdout into a pipe; restore happens on
+// test cleanup via the caller's read of outR.
+func captureStdout(t *testing.T) (*os.File, *os.File) {
+	t.Helper()
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldOut := os.Stdout
+	os.Stdout = outW
+	t.Cleanup(func() { os.Stdout = oldOut })
+	return outR, outW
+}
+
+// waitForListener polls addr until the server accepts a TCP connection,
+// or fails if serve exits early or the deadline passes.
+func waitForListener(t *testing.T, addr string, done chan error) {
+	t.Helper()
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		conn, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			return
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("serve exited early: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("serve did not start listening")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
