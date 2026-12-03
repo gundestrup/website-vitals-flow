@@ -3,11 +3,11 @@ module github.com/gundestrup/website-vitals-flow
 go 1.27.3
 
 require (
-	github.com/andybalholm/brotli v1.2.8
-	github.com/chromedp/cdproto v0.160.8
+	github.com/andybalholm/brotli v1.3.0
+	github.com/chromedp/cdproto v0.160.11
 	github.com/chromedp/chromedp v0.24.0
 	github.com/pquerna/cachecontrol v0.2.0
-	github.com/quic-go/quic-go v0.65.0
+	github.com/quic-go/quic-go v0.66.0
 	github.com/spf13/cobra v1.10.2
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.63.0
