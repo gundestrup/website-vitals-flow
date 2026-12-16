@@ -2,12 +2,12 @@
   "name": "wvf-assets",
   "private": true,
   "devDependencies": {
-    "@alpinejs/csp": "^3.17.5",
+    "@alpinejs/csp": "^3.17.6",
     "@biomejs/biome": "^2.6.6",
     "badge-maker": "^6.0.0",
     "bulma": "^1.0.4",
     "chart.js": "^4.6.1",
-    "html-validate": "^11.17.0",
+    "html-validate": "^11.24.0",
     "markdownlint-cli2": "^0.24.0",
     "yaml": "^2.9.1"
   },
