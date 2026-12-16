@@ -18,6 +18,9 @@ All notable changes to website-vitals-flow. Format loosely follows
 
 ### Added
 
+- **WVF MCP usage skill**: add repo-local Devin guidance for connecting to the
+  HTTP/stdio transports, scanning and inspecting jobs, and handling retention
+  safely
 - **JS coverage pipeline**: `smoke -lcov` collects V8 precise coverage
   during the headless dashboard e2e and emits LCOV
   (`coverage-js-lcov.info`) → `sonar.javascript.lcov.reportPaths`; the
