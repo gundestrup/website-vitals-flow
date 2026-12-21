@@ -17,5 +17,5 @@ No third-party variant skill folders remain in this directory.
 
 ## Repo-authored skill
 
-- `website-vitals-flow-mcp` is authored for this repository's own MCP surface;
-  it is not a third-party skill.
+- The repository usage and MCP operating guide is at `skills/skills.md`
+  (IDE/agent-agnostic); it is not a third-party skill.

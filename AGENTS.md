@@ -4,6 +4,11 @@ Contained web-performance monitor: localhost/FQDN/IP targets, real
 Chrome Core Web Vitals + HTTP checks (h2/h3, compression, caching),
 monitored-site history, IDE-callable API. Single Go binary, SQLite.
 
+## Agent usage
+
+- See [skills/skills.md](skills/skills.md) for the IDE/agent-agnostic usage and
+  MCP operating guide.
+
 ## Build & verify
 
 - `make check` — gofmt gate + vet + `go test -race` + build
