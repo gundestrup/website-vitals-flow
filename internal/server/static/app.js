@@ -123,13 +123,13 @@ document.addEventListener('alpine:init', () => {
       const only = prompt('only set (empty = all):', s.only || '');
       if (only === null) return;
       const deep = confirm('run deep scans for this site? (attribution + lighthouse)');
-      await this.j(`/api/sites/${s.key}`, { method: 'PATCH',
+      await this.j(`/api/sites/${encodeURIComponent(s.key)}`, { method: 'PATCH',
         body: JSON.stringify({ schedule, only, deep }) });
       this.refresh();
     },
     async delSite(s) {
       if (!confirm(`remove ${s.key} and its history?`)) return;
-      await this.j(`/api/sites/${s.key}`, { method: 'DELETE' });
+      await this.j(`/api/sites/${encodeURIComponent(s.key)}`, { method: 'DELETE' });
       if (this.sel === s.key) { location.href = '/'; return }
       await this.load();
     },

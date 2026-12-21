@@ -206,10 +206,17 @@ const collectScript = `(() => {
 })()`
 
 // Run measures url samples times in browserCtx and returns all samples.
+// One transient failure — a dev server mid-regeneration, a dropped
+// connection — must not kill the whole run: each sample gets one retry
+// after a short backoff before the run is declared failed.
 func Run(ctx context.Context, url string, samples int, settle time.Duration) (*Result, error) {
 	res := &Result{URL: url}
 	for i := 0; i < samples; i++ {
 		s, err := loadOnce(ctx, url, settle)
+		if err != nil {
+			time.Sleep(500 * time.Millisecond)
+			s, err = loadOnce(ctx, url, settle)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("sample %d: %w", i+1, err)
 		}
@@ -235,6 +242,12 @@ func loadOnce(ctx context.Context, url string, settle time.Duration) (*Sample, e
 		chromedp.Navigate(url),
 		chromedp.Sleep(settle),
 	); err != nil {
+		// Chrome reports ERR_HTTP_RESPONSE_CODE_FAILURE without the
+		// status — the net log already saw the document response, so
+		// annotate the error with what the server actually returned.
+		if status := failureStatus(net.responses); status != 0 {
+			return nil, fmt.Errorf("%w (server returned HTTP %d)", err, status)
+		}
 		return nil, err
 	}
 	d, err := collect(tabCtx)
@@ -243,6 +256,18 @@ func loadOnce(ctx context.Context, url string, settle time.Duration) (*Sample, e
 	}
 	joinImageStats(net.responses, d.images)
 	return newSample(d, net.responses), nil
+}
+
+// failureStatus returns the first error status (>= 400) observed during
+// the load — almost always the document, whose request opens a fresh tab.
+// Zero when no error response was captured.
+func failureStatus(responses []Response) int64 {
+	for _, r := range responses {
+		if r.Status >= 400 {
+			return r.Status
+		}
+	}
+	return 0
 }
 
 // netLog accumulates network responses during one page load: requests

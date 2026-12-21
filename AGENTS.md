@@ -16,6 +16,11 @@ monitored-site history, IDE-callable API. Single Go binary, SQLite.
 - `bin/wvf doctor` — engine availability (chrome/node/lighthouse)
 - `bin/wvf scan <url> [--deep] [--psi] [--json] [--html f]`
 - `bin/wvf serve` — dashboard + scheduler on 127.0.0.1:8420
+- `make smoke` — headless dashboard load, fails on console errors
+- `make uitest` — headless click-through of the dashboard (add/edit/
+  delete sites incl. slash keys, scan enqueue); catches wrong-fetch-URL
+  bugs that produce no console error. Site keys can contain slashes —
+  every `/api/sites/{key}` fetch must `encodeURIComponent` the key
 - Chrome/Chromium auto-detected; `browser_path` in wvf.yml or
   WVF_BROWSER_PATH to override; `psi_key`/WVF_PSI_KEY for PSI
 - Release: add `## X.Y.Z — <date>` heading in CHANGELOG, push main,

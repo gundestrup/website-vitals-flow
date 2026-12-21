@@ -187,6 +187,10 @@ build, `jscheck` (`node --check` on all static JS), `uiqa`
 `.semgrepignore`; Pro rules when logged in).
 `make smoke` — e2e: serves on :8421 and fails on any browser console
 error headlessly (needs Chrome).
+`make uitest` — e2e click-through: serves on :8422 with a throwaway
+state db and drives the real dashboard in headless Chrome — add/edit/
+delete sites (including slash-containing keys), scan enqueue — asserting
+against live server state, not DOM appearance (needs Chrome).
 `make lint` — golangci-lint alone. `build` stays compile-only.
 `make release VERSION=vX.Y.Z` — gated 5-platform dist build; CI
 `release.yml` runs the same on `v*` tag push and attaches binaries to

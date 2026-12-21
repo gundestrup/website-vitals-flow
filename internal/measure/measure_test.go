@@ -13,6 +13,20 @@ func TestNonneg(t *testing.T) {
 	}
 }
 
+func TestFailureStatus(t *testing.T) {
+	if failureStatus(nil) != 0 {
+		t.Fatal("no responses → no status")
+	}
+	ok := []Response{{Status: 200}, {Status: 304}}
+	if failureStatus(ok) != 0 {
+		t.Fatal("2xx/3xx only → no status")
+	}
+	mixed := []Response{{Status: 200}, {Status: 500}, {Status: 404}}
+	if got := failureStatus(mixed); got != 500 {
+		t.Fatalf("first error status wins, want 500 got %d", got)
+	}
+}
+
 // netLog folds request→response→loadingFinished into Response rows;
 // this mirrors the CDP event stream without needing a browser.
 func TestNetLogFolding(t *testing.T) {

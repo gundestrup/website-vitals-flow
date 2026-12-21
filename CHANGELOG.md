@@ -3,7 +3,7 @@
 All notable changes to website-vitals-flow. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com).
 
-## Unreleased
+## 0.2.2 — 2026-12-21
 
 ### Changed
 
@@ -31,12 +31,30 @@ All notable changes to website-vitals-flow. Format loosely follows
   stale process; covers the kill path, the foreign-listener safety
   branch, early returns, `firstBin`, bind-error, and full lifecycle
   (stale-job cleanup notice + SIGINT shutdown)
+- **`make uitest`**: headless-Chrome click-through e2e of the dashboard
+  (`scripts/uitest`) — add/edit/delete sites including slash-containing
+  keys, scan enqueue, console-error gate. Covers the behavioral layer
+  smoke cannot see: a wrong fetch URL (silent 405) produces no console
+  error, only a click test catches it. Assertions run against real
+  server state over HTTP, not DOM appearance
 
 ### Fixed
 
 - CI Sonar job now runs the real `make smoke` (headless dashboard
   e2e) — previously no CI job executed the smoke harness at all;
   the `check` job's `smoke` step was a build sanity check only
+- **Dashboard edit/delete broken for host+path sites**: keys containing
+  slashes (`localhost:4000/blog`, …) were interpolated raw into the
+  PATCH/DELETE fetch URL — the multi-segment path matched no route and
+  the 405 was swallowed silently, so nothing happened in the UI. Both
+  calls now `encodeURIComponent` the key, matching the read paths.
+  Regression cover: `TestSiteCRUDSlashKey` + uitest click-throughs
+- **One flaky sample killed the whole scan**: a transient error response
+  (dev server mid-regeneration, WEBrick hiccup) aborted the run at the
+  first failing sample and discarded the rest. Each sample now retries
+  once after a 500 ms backoff, and navigate errors carry the HTTP status
+  the server actually returned (`server returned HTTP 500`) instead of
+  the bare `net::ERR_HTTP_RESPONSE_CODE_FAILURE`
 
 ## 0.2.1 — 2026-11-14
 

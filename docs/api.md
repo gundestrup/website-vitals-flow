@@ -61,6 +61,11 @@ REST `/api/jobs` remains for snapshot clients.
 - `POST /api/prune` — apply retention now: `{"key"}` limits to one
   site, empty body prunes all → `{"dropped": N}`
 
+Keys of host+path sites contain slashes (`localhost:4000/blog`). In
+`{key}` path segments the key must be percent-encoded as ONE segment
+(`encodeURIComponent` — slashes as `%2F`); the raw multi-segment form
+matches no route and fails with 405.
+
 ## Read
 
 - `GET /api/sites` — every site + config

@@ -63,6 +63,12 @@ check: vet test lint build jscheck uiqa webcheck mdcheck yamlcheck sbtest semgre
 smoke: build
 	@echo "listen: '127.0.0.1:8421'" > /tmp/wvf-smoke.yml ; 	./bin/wvf serve --config /tmp/wvf-smoke.yml >/tmp/wvf-smoke.log 2>&1 & echo $$! > /tmp/wvf-smoke.pid ; 	sleep 2 ; 	go run ./scripts/smoke -lcov coverage-js-lcov.info http://127.0.0.1:8421 ; rc=$$? ; 	kill $$(cat /tmp/wvf-smoke.pid) 2>/dev/null ; exit $$rc
 
+# uitest: click through the dashboard in headless Chrome — add/edit/
+# delete sites (incl. slash keys), scan enqueue, console clean. Catches
+# behavioral bugs (wrong fetch URLs, silent 405s) smoke cannot see.
+uitest: build
+	@printf "listen: '127.0.0.1:8422'\nstate_db: /tmp/wvf-uitest-state.db\n" > /tmp/wvf-uitest.yml ; rm -f /tmp/wvf-uitest-state.db ; 	./bin/wvf serve --config /tmp/wvf-uitest.yml >/tmp/wvf-uitest.log 2>&1 & echo $$! > /tmp/wvf-uitest.pid ; 	sleep 2 ; 	go run ./scripts/uitest http://127.0.0.1:8422 ; rc=$$? ; 	kill $$(cat /tmp/wvf-uitest.pid) 2>/dev/null ; exit $$rc
+
 coverage-ci:
 	go test -race -coverpkg=./... -coverprofile=coverage.out ./...
 	go test -json ./... > test-report.json || true

@@ -95,6 +95,39 @@ func TestSiteCRUD(t *testing.T) {
 	}
 }
 
+// Keys can contain slashes (host+path sites) — encoded as %2F they must
+// still route to the single-segment {key} handlers and decode back to
+// the exact key. Regression: the dashboard DELETE/PATCH used to send the
+// raw key, so multi-segment paths never matched a route.
+func TestSiteCRUDSlashKey(t *testing.T) {
+	s, st := seed(t)
+	code, obj, _ := do(t, s, "POST", "/api/sites",
+		`{"url":"http://localhost:8420/site/127.0.0.1:8420"}`)
+	wantKey := "localhost:8420/site/127.0.0.1:8420"
+	if code != 200 || obj["key"] != wantKey {
+		t.Fatalf("add: %d %v", code, obj)
+	}
+	enc := "localhost%3A8420%2Fsite%2F127.0.0.1%3A8420" // encodeURIComponent(key)
+	code, _, _ = do(t, s, "PATCH", "/api/sites/"+enc, `{"schedule":"1h"}`)
+	if code != 200 {
+		t.Fatalf("patch slash key: %d", code)
+	}
+	code, _, _ = do(t, s, "DELETE", "/api/sites/"+enc, "")
+	if code != 200 {
+		t.Fatalf("delete slash key: %d", code)
+	}
+	if _, err := st.SiteByKey(context.Background(), wantKey); err == nil {
+		t.Fatal("site should be gone")
+	}
+	// and the raw multi-segment form must NOT route — that's the failure
+	// the dashboard used to hit silently (405, not 404, because the
+	// GET / catch-all matches the path for a different method).
+	code, _, _ = do(t, s, "DELETE", "/api/sites/"+wantKey, "")
+	if code != 405 {
+		t.Fatalf("raw slash key should not match the DELETE route: %d", code)
+	}
+}
+
 func TestScanNowPruneBadge(t *testing.T) {
 	s, _ := seed(t)
 	code, obj, _ := do(t, s, "POST", "/api/scan-now",

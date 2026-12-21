@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -182,6 +183,71 @@ func TestScanIntegration(t *testing.T) {
 	}
 	if runs[0].RequestCount < 2 {
 		t.Fatalf("page + image expected, got %d requests", runs[0].RequestCount)
+	}
+}
+
+// requireChrome skips unless a usable Chrome can actually launch —
+// same probe as TestScanIntegration, shared by the error-path tests.
+func requireChrome(t *testing.T) {
+	t.Helper()
+	bin, _, err := chrome.Find("")
+	if err != nil {
+		t.Skipf("no chrome available: %v", err)
+	}
+	lctx, lcancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer lcancel()
+	_, stop, lerr := chrome.Launch(lctx, bin)
+	if lerr != nil {
+		t.Skipf("chrome found but won't launch: %v", lerr)
+	}
+	stop()
+}
+
+// TestScanRetriesTransient500: one flaky error response must not kill
+// the run — the sample retry rides it out.
+func TestScanRetriesTransient500(t *testing.T) {
+	requireChrome(t)
+	var hits atomic.Int64
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		if hits.Add(1) == 1 {
+			w.WriteHeader(http.StatusInternalServerError) // empty body → Chrome error page
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<html><body><h1>recovered</h1></body></html>`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	chdirTemp(t)
+	cmd := scanCmd()
+	cmd.SetArgs([]string{srv.URL, "--samples", "1", "--settle", "300ms", "--timeout", "60s"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("transient 500 should be retried away: %v", err)
+	}
+}
+
+// TestScanPersistent500AnnotatesStatus: when every load fails, the
+// error must carry the HTTP status the server actually returned.
+func TestScanPersistent500AnnotatesStatus(t *testing.T) {
+	requireChrome(t)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	chdirTemp(t)
+	cmd := scanCmd()
+	cmd.SetArgs([]string{srv.URL, "--samples", "1", "--settle", "300ms", "--timeout", "60s"})
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("persistent 500 must fail the scan")
+	}
+	if !strings.Contains(err.Error(), "HTTP 500") {
+		t.Fatalf("error should name the observed status: %v", err)
 	}
 }
 
