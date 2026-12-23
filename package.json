@@ -3,11 +3,11 @@
   "private": true,
   "devDependencies": {
     "@alpinejs/csp": "^3.17.6",
-    "@biomejs/biome": "^2.6.6",
+    "@biomejs/biome": "^2.6.11",
     "badge-maker": "^6.0.0",
     "bulma": "^1.0.4",
     "chart.js": "^4.6.1",
-    "html-validate": "^11.24.0",
+    "html-validate": "^11.29.0",
     "markdownlint-cli2": "^0.24.0",
     "yaml": "^2.9.1"
   },
