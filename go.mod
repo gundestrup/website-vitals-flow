@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/andybalholm/brotli v1.3.0
-	github.com/chromedp/cdproto v0.161.5
+	github.com/chromedp/cdproto v0.161.9
 	github.com/chromedp/chromedp v0.24.8
 	github.com/pquerna/cachecontrol v0.2.0
 	github.com/quic-go/quic-go v0.66.0
